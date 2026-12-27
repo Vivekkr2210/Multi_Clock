@@ -1,0 +1,19 @@
+# Verilator build and simulation outputs
+obj_dir/
+
+# Generated waveform dumps and logs
+*.vcd
+*.fst
+*.ghw
+*.log
+
+# Compiled objects and binaries
+*.o
+*.d
+*.a
+
+# Editor / OS temporary files
+*.swp
+*.swo
+*~
+.DS_Store
