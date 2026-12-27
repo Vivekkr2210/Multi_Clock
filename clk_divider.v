@@ -14,10 +14,11 @@ always @(posedge clk_in or posedge rst) begin
 	end
 	else begin
 		counter <= counter+1;
-
-		if (counter == 2'b11)
-			clk_out <= ~clk_out;
+		clk_out <= counter[1]; // Output the MSB of the counter as the divided clock
 	end
 end
+
+
+
 endmodule
 

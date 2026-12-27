@@ -29,22 +29,20 @@ flowchart LR
     rst["rst (active-high)"] --> clk_div
     rst --> inv["~rst (rst_n)"] --> u_mux
     sel["sel"] --> u_mux
-    clk_div --> clk_div4["clk_div4 (80 ns / 12.5 MHz)"]
+    clk_div --> clk_div4["clk_div4 (40 ns / 25 MHz)"]
     u_mux --> muxed_clk["muxed_clk"]
 ```
 
 ## Modules
 
 ### `clk_divider.v`
-Generates a divided-down clock from `clk_in` using a 2-bit counter with asynchronous active-high reset (`rst`).
+Generates a divide-by-4 clock from `clk_in` by registering the MSB (`counter[1]`) of a 2-bit counter with asynchronous active-high reset (`rst`).
 
 | Port | Direction | Description |
 | :--- | :--- | :--- |
 | `clk_in` | Input | Input clock (`clk_fast`, 10 ns period in testbench) |
 | `rst` | Input | Asynchronous active-high reset |
-| `clk_out` | Output (`reg`) | Divided clock output (toggles when `counter == 2'b11`) |
-
-> **Note:** Because `clk_out` toggles every 4 rising edges of `clk_in` (when the 2-bit counter wraps from `2'b11` to `2'b00`), the full output period is **8 × `clk_in` period** (80 ns / 12.5 MHz from 100 MHz) — i.e., **divide-by-8** behavior, even though the comment and testbench wire name (`clk_div4`) say divide-by-4. For divide-by-4, toggle when `counter == 2'b01` (or use a 1-bit toggle counter).
+| `clk_out` | Output (`reg`) | Divide-by-4 clock output (registered `counter[1]`, 40 ns period / 25 MHz) |
 
 ### `clk_mux.v`
 Selects between `clk0` and `clk1` using two mutually exclusive, negative-edge-triggered enable flip-flops (`en0`, `en1`) to avoid glitches during clock switching.
@@ -100,23 +98,21 @@ Observed directly from `obj_dir/multi_clk.vcd` (`$timescale 1ps`):
 | `0` | `rst = 1` (`rst_n = 0`), `sel = 0`, `clk_fast = 0`, `clk_slow = 0`, `counter = 2'b00`, `clk_div4 = 0`, `muxed_clk = 0` |
 | `10` | `negedge clk_fast` asserts `en0 = 1` while `rst_n = 0` |
 | `15` | `rst` deasserts (`0`); `muxed_clk` begins tracking `clk_fast` (10 ns period) |
-| `45` | `clk_div4` toggles `0 → 1` (first full half-cycle of 40 ns starts) |
-| `75` | `sel` changes `0 → 1` |
+| `35` / `55` | `clk_div4` toggles `0 → 1` / `1 → 0` (20 ns high / 20 ns low, 40 ns period) |
+| `75` | `sel` changes `0 → 1`; `clk_div4` rises (`0 → 1`) |
 | `80` | `negedge clk_fast` clears `en0` (`1 → 0`), gating off `clk_fast` cleanly |
-| `85` | `clk_div4` toggles `1 → 0` |
+| `95` | `clk_div4` falls (`1 → 0`) |
 | `100` | `negedge clk_slow` sets `en1` (`0 → 1`) after `en0` is low |
 | `110`–`130` | `muxed_clk` tracks `clk_slow` (20 ns period) with no glitch |
-| `125` | `clk_div4` toggles `0 → 1` |
-| `135` | `sel` changes `1 → 0` |
+| `115` | `clk_div4` rises (`0 → 1`) |
+| `135` | `sel` changes `1 → 0`; `clk_div4` falls (`1 → 0`) |
 | `140` | `negedge clk_slow` clears `en1` (`1 → 0`), gating off `clk_slow` cleanly |
 | `150` | `negedge clk_fast` sets `en0` (`0 → 1`) after `en1` is low |
-| `155`–`235` | `muxed_clk` resumes tracking `clk_fast` (10 ns period) |
-| `165` / `205` | `clk_div4` toggles `1 → 0` / `0 → 1` (80 ns period confirmed) |
+| `155`–`235` | `muxed_clk` resumes tracking `clk_fast` (10 ns period); `clk_div4` toggles every 20 ns (`155`/`175`/`195`/`215`/`235 ns`) |
 | `235` | Simulation finishes (`$finish`) |
 
 ## Design Notes
 
-- **Divider ratio:** As noted above, `clk_divider.v` divides by 8 in practice (80 ns period vs. 10 ns input).
 - **CDC / metastability:** `clk_mux.v` uses single negative-edge enable flops without multi-stage synchronizers. That is clean in RTL simulation, but for asynchronous clocks in real silicon/ASIC flows, add 2-FF synchronizers in each clock domain for `sel` and the cross-domain enable feedback.
 - **Testbench initialization:** `clk_fast` and `clk_slow` are not explicitly initialized in `multi_clk_tb.v`. Verilator initializes 2-state signals to `0`, whereas 4-state simulators (e.g., Icarus Verilog) will hold them at `x` unless initialized (`reg clk_fast = 0;`).
 - **Reset polarity at `t = 0`:** Because `rst` starts at `1` (`rst_n = 0`), there is no `negedge rst_n` event at `t = 0`, so `en0` remains `0` until the first `negedge clk_fast` at `10 ns`.
